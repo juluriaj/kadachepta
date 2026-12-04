@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from ..auth import require_account
 from ..db import get_db
 from ..models import Playlist, PlaylistItem, Profile
 from ..services.assets import iso
@@ -67,7 +68,7 @@ def list_playlists(profile: Profile = Depends(current_profile), db: Session = De
     return {"items": [_summary(p, available) for p in rows]}
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[Depends(require_account)])
 def create(payload: PlaylistIn, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     count = db.scalar(select(func.count()).select_from(Playlist).where(Playlist.profile_id == profile.id)) or 0
     if count >= MAX_PLAYLISTS:
@@ -83,7 +84,7 @@ def get(playlist_id: int, profile: Profile = Depends(current_profile), db: Sessi
     return _detail(db, profile, _playlist(db, profile, playlist_id))
 
 
-@router.post("/{playlist_id}")
+@router.post("/{playlist_id}", dependencies=[Depends(require_account)])
 def rename(playlist_id: int, payload: PlaylistIn, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     playlist = _playlist(db, profile, playlist_id)
     playlist.name = " ".join(payload.name.split())
@@ -91,14 +92,14 @@ def rename(playlist_id: int, payload: PlaylistIn, profile: Profile = Depends(cur
     return _detail(db, profile, playlist)
 
 
-@router.delete("/{playlist_id}")
+@router.delete("/{playlist_id}", dependencies=[Depends(require_account)])
 def delete(playlist_id: int, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     db.delete(_playlist(db, profile, playlist_id))
     db.commit()
     return {"ok": True}
 
 
-@router.post("/{playlist_id}/items")
+@router.post("/{playlist_id}/items", dependencies=[Depends(require_account)])
 def add(playlist_id: int, payload: ItemIn, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     playlist = _playlist(db, profile, playlist_id)
     if not any(a.id == payload.assetId for a, _ in published_stories(db, profile)):
@@ -115,7 +116,7 @@ def add(playlist_id: int, payload: ItemIn, profile: Profile = Depends(current_pr
     return _detail(db, profile, playlist)
 
 
-@router.delete("/{playlist_id}/items/{asset_id}")
+@router.delete("/{playlist_id}/items/{asset_id}", dependencies=[Depends(require_account)])
 def remove(playlist_id: int, asset_id: str, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     playlist = _playlist(db, profile, playlist_id)
     playlist.items = [item for item in playlist.items if item.audio_asset_id != asset_id]
@@ -125,7 +126,7 @@ def remove(playlist_id: int, asset_id: str, profile: Profile = Depends(current_p
     return _detail(db, profile, playlist)
 
 
-@router.post("/{playlist_id}/order")
+@router.post("/{playlist_id}/order", dependencies=[Depends(require_account)])
 def reorder(playlist_id: int, payload: OrderIn, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     """The new order of the stories shown; stories not listed (hidden for now) keep their place at the end."""
     playlist = _playlist(db, profile, playlist_id)

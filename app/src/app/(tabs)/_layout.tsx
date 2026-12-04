@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Redirect, Tabs } from 'expo-router';
+import { Redirect, router, Tabs } from 'expo-router';
+import { useEffect } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MiniPlayer } from '@/components/stories';
-import { Text, useColors } from '@/components/ui';
+import { Loading, Text, useColors } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
 import { useGuardSession } from '@/lib/session';
 import { space } from '@/lib/theme';
@@ -20,8 +21,17 @@ export default function TabsLayout() {
   const { t } = useI18n();
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { ready, session, profile, isNarrator } = useGuardSession();
-  if (ready && (!session.authenticated || !profile)) return <Redirect href="/" />;
+  const { ready, session, profile, isStaff, isNarrator, startGuest } = useGuardSession();
+  const signedOut = ready && !session.authenticated;
+  useEffect(() => {
+    if (signedOut) void startGuest().then((ok) => { if (!ok) router.replace('/sign-in'); });
+  }, [signedOut, startGuest]);
+  // No screen loads before it's known who is listening. The redirects name their screens: from in here "/" means the
+  // Home tab, not the start screen, so sending people to "/" went round in circles.
+  if (!profile) {
+    if (!ready || signedOut) return <Loading />;
+    return <Redirect href={session.mfaRequired || session.mfaEnrollmentRequired ? '/sign-in' : isStaff ? '/studio' : '/profiles'} />;
+  }
   const labels: Record<string, string> = { index: t('tabs.home'), library: t('tabs.library'), family: t('tabs.family'),
     narrate: t('tabs.studio') };
   // Children don't see the Family tab (it's for parents and needs the PIN) or the narrator studio.

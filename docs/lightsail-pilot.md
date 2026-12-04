@@ -22,10 +22,10 @@ stack stays as the development environment, but after cutover it no longer holds
 |---|---|---|
 | Instance | Lightsail Micro (`micro_3_1`), 1 GB RAM / 2 vCPU / 40 GB SSD, Mumbai (`ap-south-1`): $7/month (your choice, 2026-11-02) | Enough for a small pilot: 2 API workers and 1 media worker, 13 GB of media today, about 13 GB free. Deploys build on the server and take longer there, and the site is slow while they run. Move to the 4 GB plan ($24) when needed: see "Moving to a bigger plan" |
 | Media | Stays on the VM disk, with daily automatic snapshots (about $0.05 per GB per month) | The bucket + CDN storage backend isn't built yet. It's worth building once media nears ~50 GB or listeners abroad notice slow starts |
-| Domains | Web app at `app.kathachepta.com`, native apps call `api.kathachepta.com`; `kathachepta.com` and `www.` redirect to `app.` (temporary, until a landing page exists); `kadachepta.com`, `kathacheptha.com` and `kadacheptha.com` redirect permanently to `kathachepta.com`; `audibles.in` and `telugustories.org` redirect to `app.` (temporary). Each needs only its `@` record on the server's IP (`www` is a CNAME to `@`) | Decision D3 |
+| Domains | Web app at `app.kathachepta.com`, native apps call `api.kathachepta.com`; `kathachepta.com` is the public website that search engines index (`www.` redirects to it); `kadachepta.com`, `kathacheptha.com` and `kadacheptha.com` redirect permanently to `kathachepta.com`; `audibles.in` and `telugustories.org` redirect to `kathachepta.com` (temporary). Each needs only its `@` record on the server's IP (`www` is a CNAME to `@`) | Decision D3 |
 | Environments | One instance, which is production from the start. No staging yet | A pilot doesn't need two servers. `deploy.sh` rolls back on its own if a release fails its health check |
 | Secrets | New ones made on the server (database password, media-link signing key, worker tokens) | Desktop secrets have lived on a development machine. Accounts, passwords and staff authenticator codes move with the database; only media links older than 6 hours stop working |
-| Sign-up | Open: anyone can create a listener account with a username and password. The site isn't advertised | Ask me if you want an invite list during the pilot |
+| Sign-up | Not needed to listen (each device gets a guest account). Open: anyone can create a listener account with a username and password. The site isn't advertised | Ask me if you want an invite list during the pilot |
 | Email | Off (`KC_EMAIL_ENABLED=false`, your choice, 2026-11-02): no sign-in codes, no notices, nothing is sent. A forgotten password is reset by you ("Forgotten passwords" below) | Turned on later with an email provider such as Zoho ("Turning email on" below) |
 | Deploys | The server builds images from GitHub (the repo is public) and keeps the last two releases for rollback | GitHub Actions image builds and deploys can come after the pilot |
 
@@ -113,7 +113,8 @@ stack stays as the development environment, but after cutover it no longer holds
    - [ ] Create a listener account (username and password), sign out and back in; a story plays and seeking
          works
    - [ ] Studio: staff sign-in asks for the authenticator code (two-factor is enforced in production); the
-         review queue matches the desktop
+         review queue matches the desktop. With "Remember this device" ticked, the next sign-in on that browser
+         asks only for the password (for 30 days; Studio › My details › Forget all devices undoes it)
    - [ ] As a narrator, record and submit a short story: media processing, transcription and the teaser (GPU
          worker) all finish
    - [ ] `npm run server -- status` shows every container up and healthy, and enough free disk
@@ -274,6 +275,54 @@ or when deploys take more than about 20 minutes. It takes about 15 minutes of do
    `bash infra/lightsail/compose.sh up -d`.
 5. Delete the old instance a few days later. Steps 3 and 5 are yours, because the setup key can't detach or
    delete anything.
+
+## Public website and search
+
+`https://kathachepta.com` is the site search engines index: plain server-rendered pages for the home page, books,
+collections and stories, with a sitemap, `robots.txt` and structured data (`api/app/routers/public_site.py`). Caddy
+adds `/site` to every path on that host. `app.` and `api.` send `X-Robots-Tag: noindex`, because the app is an empty
+page until JavaScript runs. Pages show titles, teasers, narrators' names and artwork only; audio and transcripts stay
+behind sign-in. New published stories appear within 5 minutes.
+
+- **After changing the Caddyfile,** run `bash infra/lightsail/compose.sh restart caddy` once the deploy has finished.
+- **Links from the old WordPress site** are in `api/app/site/old_urls.json`. A link whose target isn't published yet
+  gets a temporary redirect to its section, and starts going to the right page as soon as it's published.
+- **Book and collection descriptions** are in `api/app/site/descriptions.json`, by English title. Add an entry when
+  a new book is published.
+- **Search Console (yours, once):** add `kathachepta.com` as a Domain property and verify it with the `TXT` record
+  Google gives you, submit `https://kathachepta.com/sitemap.xml`, then add `kadachepta.com` too and use Settings >
+  Change of Address to move it to `kathachepta.com`.
+
+## Google sign-in ("Continue with Google")
+
+Off until the server has a Google OAuth client; then the web app's sign-in and create-account screens show
+"Continue with Google" (`api/app/routers/google_auth.py`). A Google account whose email matches an existing account,
+such as one imported from the old site, signs in to that account, so a forgotten password no longer matters. Any
+other Google account becomes a new listener account. Team accounts still need their authenticator code. The phone
+apps get the button with their own builds.
+
+Setting it up (once, about 15 minutes, in your Google account):
+
+1. In https://console.cloud.google.com, create a project called KathaChepta.
+2. **OAuth consent screen** (Google Auth Platform) › Branding: app name KathaChepta, your support email, home page
+   `https://kathachepta.com`, privacy policy `https://app.kathachepta.com/privacy`, terms
+   `https://app.kathachepta.com/terms`, authorised domain `kathachepta.com`. Leave the logo out: a logo needs
+   Google's brand check first.
+3. Audience: External, then **Publish app**. The app asks only for name and email (`openid email profile`), which
+   need no review by Google.
+4. Clients › Create client › **Web application**, with one authorised redirect URI:
+   `https://app.kathachepta.com/api/auth/google/callback`.
+5. Put the client ID and secret on the server; they never go into chat or a file on your PC. Run
+   `npm run server -- ssh`, then paste this line and answer its two questions (the secret isn't shown as you paste):
+
+   ```
+   cd /srv/kathachepta && read -rp "Google client ID: " id && read -rsp "Google client secret: " secret && echo && sed -i "/^KC_GOOGLE_CLIENT_\(ID\|SECRET\)=/d" .env && printf "KC_GOOGLE_CLIENT_ID=%s
+KC_GOOGLE_CLIENT_SECRET=%s
+" "$id" "$secret" >> .env && bash infra/lightsail/compose.sh up -d api
+   ```
+
+6. Open `https://app.kathachepta.com/sign-in`: the button is there. To turn it off, delete the two lines from `.env`
+   and run `bash infra/lightsail/compose.sh up -d api`.
 
 ## After the pilot (tracked in BACKLOG.md P6-05 and P6-08)
 

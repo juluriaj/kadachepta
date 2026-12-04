@@ -17,19 +17,22 @@ from argon2.exceptions import InvalidHashError, VerificationError
 _hasher = PasswordHasher()
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
+    "guest": frozenset({"catalog.read"}),  # listening without an account (services/guests.py)
     "listener": frozenset({"catalog.read"}),
     "parent": frozenset({"catalog.read", "library.manage"}),
     "narrator": frozenset({"catalog.read", "library.manage", "narrator.upload", "narrator.pipeline",
                            "narrator.history"}),
     "editor": frozenset({
         "catalog.read", "transcript.review", "teaser.review", "content.publish", "rights.manage", "metadata.review",
+        "feedback.manage",
     }),
     "admin": frozenset({
         "catalog.read", "library.manage", "transcript.review", "teaser.review", "content.publish",
-        "users.manage", "rights.manage", "metadata.review", "jobs.manage",
+        "users.manage", "rights.manage", "metadata.review", "jobs.manage", "feedback.manage",
     }),
 }
 STAFF_ROLES = frozenset({"editor", "admin"})
+GUEST_ROLE = "guest"
 
 
 def permissions_for(role: str) -> list[str]:

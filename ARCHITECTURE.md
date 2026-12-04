@@ -83,6 +83,8 @@ Last reviewed: 2026-09-23.
 
 ### Identity and access
 
+- Guests: listening needs no sign-in; each device gets a guest account that signing up makes permanent
+  (`api/app/services/guests.py`).
 - Listeners: email one-time code, Sign in with Apple, Sign in with Google.
   Phone OTP (important in India) is added when SMS cost is acceptable.
 - Staff (editors, admins, finance): password + TOTP, enforced.

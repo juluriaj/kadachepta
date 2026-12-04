@@ -6,7 +6,7 @@ import { Pressable, View } from 'react-native';
 import { Button, Card, Field, Text, useColors } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
-import { useSession } from '@/lib/session';
+import { askForAccount, useSession } from '@/lib/session';
 import { space, touch } from '@/lib/theme';
 import type { PlaylistDetail, PlaylistSummary } from '@/lib/types';
 
@@ -57,7 +57,7 @@ export function AddToPlaylist({ storyId }: { storyId: string }) {
   const { t } = useI18n();
   const colors = useColors();
   const queryClient = useQueryClient();
-  const { profile } = useSession();
+  const { profile, isGuest } = useSession();
   const playlists = usePlaylists();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -80,7 +80,7 @@ export function AddToPlaylist({ storyId }: { storyId: string }) {
 
   if (!open) {
     return (
-      <Button kind="secondary" onPress={() => setOpen(true)}
+      <Button kind="secondary" onPress={() => (isGuest ? askForAccount() : setOpen(true))}
         title={inLists.length === 1 ? t('playlist.inList', { name: inLists[0].name }) : t('playlist.add')}
         icon={<Ionicons name={inLists.length ? 'list' : 'add'} size={18} color={colors.text} />} />
     );

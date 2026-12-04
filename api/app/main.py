@@ -24,8 +24,9 @@ from .config import get_settings
 from .db import get_db, get_sessionmaker
 from .models import Worker
 from .routers import (
-    account, admin, auth, community, editorial, household, listener, media, narrator, playlists, studio, studio_batch,
-    studio_community, studio_series, uploads, worker,
+    account, admin, auth, community, editorial, feedback, google_auth, household, listener, media, narrator, playlists,
+    public_site,
+    studio, studio_batch, studio_community, studio_series, uploads, worker,
 )
 from .security import STAFF_ROLES, token_hash
 
@@ -86,8 +87,8 @@ async def validation_error(request: Request, error: RequestValidationError):
                                                   "problems": problems})
 
 
-for module in (auth, account, listener, community, playlists, household, media, narrator, uploads, editorial, studio_batch, studio,
-               studio_community, studio_series, worker, admin):
+for module in (auth, google_auth, account, listener, community, playlists, household, media, narrator, uploads, editorial, studio_batch, studio,
+               studio_community, studio_series, worker, admin, feedback, public_site):
     app.include_router(module.router)
 app.include_router(studio.me_router)
 

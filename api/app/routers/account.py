@@ -18,7 +18,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import ratelimit
-from ..auth import Identity, audit, require_identity, utcnow
+from ..auth import Identity, audit, require_account, require_identity, utcnow
 from ..config import get_settings
 from ..db import get_db
 from ..mailer import send_email
@@ -75,7 +75,7 @@ class ProfileChange(BaseModel):
     contactNotes: str | None = Field(default=None, max_length=300)
 
 
-@router.patch("/profile")
+@router.patch("/profile", dependencies=[Depends(require_account)])
 def update_profile(payload: ProfileChange, request: Request, x_parent_pin: str | None = Header(None),
                    identity: Identity = Depends(require_identity), db: Session = Depends(get_db)):
     _guard(db, identity, x_parent_pin)
@@ -105,7 +105,7 @@ class EmailChange(BaseModel):
     email: str = Field(max_length=230)  # stored with a "change:<user>:" prefix in a 254-character column
 
 
-@router.post("/email/request", status_code=202)
+@router.post("/email/request", status_code=202, dependencies=[Depends(require_account)])
 def request_email_change(payload: EmailChange, request: Request, x_parent_pin: str | None = Header(None),
                          identity: Identity = Depends(require_identity), db: Session = Depends(get_db)):
     _guard(db, identity, x_parent_pin)
@@ -140,7 +140,7 @@ class EmailConfirm(BaseModel):
     code: str = Field(min_length=6, max_length=6)
 
 
-@router.post("/email/confirm")
+@router.post("/email/confirm", dependencies=[Depends(require_account)])
 def confirm_email_change(payload: EmailConfirm, request: Request, identity: Identity = Depends(require_identity),
                          db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
@@ -175,7 +175,7 @@ class PasswordChange(BaseModel):
     newPassword: str = Field(max_length=128)
 
 
-@router.post("/password")
+@router.post("/password", dependencies=[Depends(require_account)])
 def change_password(payload: PasswordChange, request: Request, x_parent_pin: str | None = Header(None),
                     identity: Identity = Depends(require_identity), db: Session = Depends(get_db)):
     _guard(db, identity, x_parent_pin)
@@ -188,7 +188,8 @@ def change_password(payload: PasswordChange, request: Request, x_parent_pin: str
         raise HTTPException(status_code=400, detail="Your current password isn't right.")
     check_new_password(payload.newPassword)
     user.password_hash = hash_password(payload.newPassword)
-    # Sign out everywhere else. This device stays signed in (on a phone, with its refresh token).
+    # Sign out everywhere else and forget remembered devices (they're "device" rows, with no family).
+    # This device stays signed in (on a phone, with its refresh token).
     others = [AuthSession.user_id == user.id, AuthSession.id != identity.session.id, AuthSession.revoked_at.is_(None)]
     if identity.session.family_id:
         others.append(or_(AuthSession.family_id.is_(None), AuthSession.family_id != identity.session.family_id))

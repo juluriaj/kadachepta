@@ -15,6 +15,8 @@ const LINKS = [
   { href: '/studio/books', label: 'Books' },
   { href: '/studio/narrators', label: 'Narrators' },
   { href: '/studio/activity', label: 'Activity' },
+  { href: '/studio/feedback', label: 'Feedback', permission: 'feedback.manage' },
+  { href: '/studio/users', label: 'Users', permission: 'users.manage' },
   { href: '/studio/settings', label: 'AI & processing', permission: 'jobs.manage' },
 ] as const;
 
@@ -24,7 +26,7 @@ export default function StudioLayout() {
   const path = usePathname();
   const { ready, session, isStaff, signOut } = useGuardSession();
   if (!ready) return <Loading />;
-  if (!session.authenticated) return <Redirect href="/sign-in" />;
+  if (!session.authenticated || session.role === 'guest') return <Redirect href="/sign-in" />;
   if (!isStaff) return <Redirect href="/" />;
   const permissions = new Set(session.permissions ?? []);
 

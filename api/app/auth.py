@@ -6,15 +6,17 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
 from .models import AuditLog, AuthSession, User
-from .security import STAFF_ROLES, new_token, permissions_for, token_hash
+from .security import GUEST_ROLE, STAFF_ROLES, new_token, permissions_for, token_hash
 
 SESSION_COOKIE = "kc_session"
+# A remembered device (web): lets its owner skip the authenticator code at sign-in. It is not a session itself.
+DEVICE_COOKIE = "kc_device"
 
 
 @dataclass
@@ -62,13 +64,22 @@ def audit(db: Session, action: str, request: Request | None = None, user_id: int
     db.add(AuditLog(actor_user_id=user_id, action=action, detail=detail, ip=client_ip(request) if request else None))
 
 
+def web_lifetime(user: User) -> timedelta:
+    """How long a browser stays signed in: a working day for staff, weeks for families."""
+    settings = get_settings()
+    if user.role in STAFF_ROLES:
+        return timedelta(hours=settings.session_ttl_hours)
+    return timedelta(days=settings.listener_session_days)
+
+
 def create_session(db: Session, user: User, kind: str, request: Request | None, *,
                    family_id: str | None = None, mfa_verified: bool = False) -> str:
     settings = get_settings()
     lifetime = {
-        "web": timedelta(hours=settings.session_ttl_hours),
+        "web": web_lifetime(user),
         "access": timedelta(minutes=settings.access_token_minutes),
         "refresh": timedelta(days=settings.refresh_token_days),
+        "device": timedelta(days=settings.trusted_device_days),
     }[kind]
     token = new_token()
     db.add(AuthSession(
@@ -80,11 +91,27 @@ def create_session(db: Session, user: User, kind: str, request: Request | None, 
     return token
 
 
+def remembered_device(db: Session, user: User, token: str | None) -> AuthSession | None:
+    """The user's live "remember this device" token, if this request carries one."""
+    row = _lookup(db, token, ("device",)) if token else None
+    return row if row and row.user_id == user.id else None
+
+
+def forget_devices(db: Session, user_id: int) -> int:
+    """Ends every "remember this device" token of the user. The caller commits."""
+    result = db.execute(update(AuthSession).where(AuthSession.user_id == user_id, AuthSession.kind == "device",
+                                                  AuthSession.revoked_at.is_(None)).values(revoked_at=utcnow()))
+    return result.rowcount or 0
+
+
 def _lookup(db: Session, token: str, kinds: tuple[str, ...]) -> AuthSession | None:
     row = db.scalars(select(AuthSession).where(AuthSession.token_hash == token_hash(token))).first()
     if not row or row.kind not in kinds or row.revoked_at or row.expires_at < utcnow():
         return None
     if row.user.disabled_at:
+        return None
+    # A listener who became an editor doesn't keep a listener's long session.
+    if row.kind == "web" and row.user.role in STAFF_ROLES and row.created_at + web_lifetime(row.user) < utcnow():
         return None
     return row
 
@@ -117,6 +144,14 @@ def optional_identity(request: Request, db: Session = Depends(get_db)) -> Identi
 def require_identity(identity: Identity | None = Depends(optional_identity)) -> Identity:
     if not identity:
         raise HTTPException(status_code=401, detail="Login required.")
+    return identity
+
+
+def require_account(identity: Identity = Depends(require_identity)) -> Identity:
+    """For what guests can't do: the app answers this code by offering to create an account."""
+    if identity.role == GUEST_ROLE:
+        raise HTTPException(status_code=403, detail={"error": "Create a free account or sign in to do this.",
+                                                     "code": "account-required"})
     return identity
 
 

@@ -182,7 +182,7 @@ with no help.
 | ID | Item | Notes |
 |---|---|---|
 | P1-01 | Expo (React Native, TypeScript) app with Expo Router; web build from the same codebase | One listener codebase for iOS, Android, and web |
-| P1-02 | Onboarding: pick languages → pick ages of children → pick listening moments → done. Email OTP, Sign in with Apple, Sign in with Google | Apple requires Sign in with Apple when other social logins are offered |
+| P1-02 | Onboarding: pick languages → pick ages of children → pick listening moments → done. Email OTP, Sign in with Apple, Sign in with Google | Apple requires Sign in with Apple when other social logins are offered Google on the web built 2026-11-09 (docs/lightsail-pilot.md); Apple and the phone apps later |
 | P1-03 | Households: parent account + child profiles (avatar, age band, languages); profile switch without login; PIN-protected parent area (parental gate) | Children never see settings, purchases, or external links |
 | P1-04 | Home organized by **listening moments**: Bedtime, Drive, Run/Walk, Work/Focus, Learn — each a filtered, ordered shelf with duration chips (5/15/30/60+ min) | Replaces the generic grid |
 | P1-05 | Player: background audio, lock-screen and headphone controls, speed 0.75–2×, ±15/30 s skip, chapters, queue, resume, sleep timer (end of chapter / minutes) with fade-out | `react-native-track-player` |
@@ -246,7 +246,7 @@ minutes of effort; an editor makes a publish decision in under 5 minutes.
 
 ## Phase 3 — Ratings, discovery, and community
 
-**Status (2026-09-29): built, awaiting your review** — checklist in
+**Status (2026-11-02): accepted** (reviewed by you; built 2026-09-29) — checklist in
 [docs/phase-3-review.md](docs/phase-3-review.md). All items P3-01 to P3-09 are in. Deviations: search runs in
 memory over one "loose Latin" form instead of PostgreSQL full-text (better for mixed Telugu/English titles);
 the local model drafts conversation starters in English only (its Telugu was ungrammatical) and never rejects
@@ -275,10 +275,10 @@ narrators, and discovery gets better with use.
 | P3-07 | Imagination prompts: optional short spoken or written question at the end of a story ("What would you have done?"), drafted by a local LLM, approved by an editor, shown to parents as conversation starters | Supports the "provoke creativity" goal |
 | P3-08 | Collections and editorial shelves (festivals, themes, age), manageable in the studio | |
 | P3-09 | Notifications (opt-in): new story from followed narrator, series continuation; no streak-pressure notifications for children | |
-| P3-10 | Narrator photo and bio: narrators upload a photo and edit their bio in Studio → Profile; an editor approves the photo before listeners see it. Editors add the bio and photo for narrators the catalog credits by name only (most of today's voices, e.g. Vimala Mare, have no account). The photo replaces the initial on Home narrator tiles, search rows and the narrator page, which also shows "narrating since". Add the tiles/list toggle to the narrator page's story list at the same time | Requested 2026-10-16. Step 1 of narrator profiles and messaging |
-| P3-11 | Editor ↔ narrator conversation on each submission: a two-way thread on the Studio review page and the narrator's submission page, replacing the one-way notes left with each review action; a notification when the other side replies | Requested 2026-10-16. Step 2: low risk, and it ends the back-and-forth of resubmitting to ask a question |
-| P3-12 | Listener → narrator messages. Rules: grown-up profiles only, never children's; narrators opt in and can reply, mute, or block; email addresses, phone numbers, and links are filtered out; the same moderation checks and report button as reviews; a daily limit per household. A lighter first version: thank-you notes that the narrator can reply to | Requested 2026-10-16. Step 3. Child-safety line: no direct contact with children's profiles. Messaging rules agreed 2026-10-16 |
-| P3-13 | Spike (brigading) detection for narrator ratings. Grown-ups rate a narrator 1–5 on their page, and those ratings join the narration stars in one score (built 2026-10-16, `narrator_ratings`); the burst check still watches only story ratings | Needed before narrator scores affect payouts |
+| P3-10 | Narrator photo and bio: narrators upload a photo and edit their bio in Studio → Profile; an editor approves the photo before listeners see it. Editors add the bio and photo for narrators the catalog credits by name only (most of today's voices, e.g. Vimala Mare, have no account). The photo replaces the initial on Home narrator tiles, search rows and the narrator page, which also shows "narrating since". Add the tiles/list toggle to the narrator page's story list at the same time | Requested 2026-10-16. Step 1 of narrator profiles and messaging. **Built 2026-11-02**: Narrate › Your narrator page; Studio › Narrators approves photos and edits name-only narrators |
+| P3-11 | Editor ↔ narrator conversation on each submission: a two-way thread on the Studio review page and the narrator's submission page, replacing the one-way notes left with each review action; a notification when the other side replies | Requested 2026-10-16. Step 2: low risk, and it ends the back-and-forth of resubmitting to ask a question. **Built 2026-11-02**: notes from Request changes and Reject join the thread; the queue shows unread messages |
+| P3-12 | Listener → narrator messages. Rules: grown-up profiles only, never children's; narrators opt in and can reply, mute, or block; email addresses, phone numbers, and links are filtered out; the same moderation checks and report button as reviews; a daily limit per household. A lighter first version: thank-you notes that the narrator can reply to | Requested 2026-10-16. Step 3. Child-safety line: no direct contact with children's profiles. Messaging rules agreed 2026-10-16. **Built 2026-11-02** as thank-you notes (3 a day per family), checked by the review.moderate job before delivery |
+| P3-13 | Spike (brigading) detection for narrator ratings. Grown-ups rate a narrator 1–5 on their page, and those ratings join the narration stars in one score (built 2026-10-16, `narrator_ratings`); the burst check still watches only story ratings | Needed before narrator scores affect payouts. **Built 2026-11-02**: the same burst test, held out of the score until an editor decides in Moderation |
 
 ---
 
@@ -379,6 +379,7 @@ monitoring, and a documented restore.
 | P6-08 | Move hosting from the desktop to Lightsail (AWS details provided at this stage): staging + production, DNS for `kathachepta.com`, bucket + CDN, data migration from the desktop; blue/green deploys; mobile release pipeline via EAS Build/Submit and OTA updates | **Started 2026-10-21 as a staged pilot: web, then Android, then iPhone** ([runbook](docs/lightsail-pilot.md)). Ready: provisioning, health-gated deploy with rollback, desktop-to-server sync and cutover, restore, `pilot` APK profile. Later: bucket + CDN, CI deploys, staging |
 | P6-09 | Support tooling: in-app feedback, help center, refund handling | |
 | P6-10 | Email back on for listeners: an SMTP provider (Zoho or SES), `KC_EMAIL_ENABLED=true`, self-service password reset by email, and an admin page to reset a password (today: `cli set-password`) | The pilot runs with email off (2026-11-02): username and password sign-up and sign-in only |
+| P6-11 | Public website for search at `kathachepta.com`: server-rendered book, collection and story pages, sitemap, structured data, redirects from the old WordPress links, `noindex` on the app (built 2026-11-08) | Search Console setup is manual: docs/lightsail-pilot.md |
 
 ---
 

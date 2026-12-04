@@ -1,32 +1,40 @@
-import { router } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { Button, Field, Logo, Screen, Text, useColors, Wordmark } from '@/components/ui';
-import { api, ApiError, CAN_CHANGE_SERVER, getApiBase, setApiBase } from '@/lib/api';
-import { useI18n } from '@/lib/i18n';
+import { api, ApiError, CAN_CHANGE_SERVER, getApiBase, setApiBase, storeDeviceToken } from '@/lib/api';
+import { useI18n, type TranslationKey } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { space } from '@/lib/theme';
 
 type Step = 'email' | 'code' | 'password' | 'create' | 'mfa';
+const GOOGLE_PROBLEMS = ['cancelled', 'expired', 'failed', 'unverified', 'disabled'];
 
 export default function SignIn() {
   const { t } = useI18n();
   const colors = useColors();
-  const { signIn, session, refresh } = useSession();
+  const { signIn, session, isGuest, refresh } = useSession();
   // Email codes only when the server sends email (the pilot doesn't): otherwise everyone uses a password.
   const emailSignIn = session.emailSignIn === true;
+  // Google sign-in is a web round trip for now; the phone apps get it with their own builds.
+  const googleSignIn = session.googleSignIn === true && Platform.OS === 'web';
+  const { google, for: reason } = useLocalSearchParams<{ google?: string; for?: string }>();
+  const forAccount = reason === 'account';  // a guest tapped something that needs an account
   const [step, setStep] = useState<Step>(session.mfaRequired || session.mfaEnrollmentRequired ? 'mfa'
-    : emailSignIn ? 'email' : 'password');
+    : emailSignIn ? 'email' : forAccount ? 'create' : 'password');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [secret, setSecret] = useState<string | null>(null);
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    google ? t(`signin.google.${GOOGLE_PROBLEMS.includes(google) ? google : 'failed'}` as TranslationKey) : null);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -64,6 +72,8 @@ export default function SignIn() {
             <Text muted>{t('app.tagline')}</Text>
           </View>
 
+          {forAccount && step === 'create' ? <Text style={{ textAlign: 'center' }}>{t('guest.why')}</Text> : null}
+
           {step === 'email' || step === 'code' ? (
             <View style={{ gap: space.lg }}>
               <Text variant="display">{t('signin.title')}</Text>
@@ -94,6 +104,7 @@ export default function SignIn() {
                   <Text muted>{t('signin.passwordSubtitle')}</Text>
                 </>
               )}
+              {googleSignIn ? <GoogleButton /> : null}
               <Field label={t('signin.username')} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false}
                 autoComplete="username" />
               <Field label={t('signin.password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="password"
@@ -109,6 +120,7 @@ export default function SignIn() {
           {step === 'create' ? (
             <View style={{ gap: space.lg }}>
               <Text variant="display">{t('signin.createTitle')}</Text>
+              {googleSignIn ? <GoogleButton /> : null}
               <View style={{ gap: space.xs }}>
                 <Field label={t('signin.newUsername')} value={username} onChangeText={(v) => setUsername(v.trim().toLowerCase())}
                   autoCapitalize="none" autoCorrect={false} autoComplete="username-new" maxLength={30} />
@@ -119,6 +131,7 @@ export default function SignIn() {
               <Field label={t('signin.repeatPassword')} value={repeat} onChangeText={setRepeat} secureTextEntry
                 autoComplete="password-new" textContentType="newPassword" onSubmitEditing={() => void create()} />
               {repeat && repeat !== password ? <Text variant="small" color={colors.danger}>{t('signin.passwordsDiffer')}</Text> : null}
+              <Text variant="small" muted>{t('legal.agree')}</Text>
               <Button title={t('signin.create')} loading={busy}
                 disabled={username.length < 3 || password.length < 8 || repeat !== password} onPress={() => void create()} />
               <Button title={t('signin.haveAccount')} kind="ghost" onPress={() => { setError(null); setStep('password'); }} />
@@ -133,18 +146,42 @@ export default function SignIn() {
               ) : <Text muted>{t('signin.mfa')}</Text>}
               <Field label={t('signin.code')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
                 keyboardType="number-pad" autoComplete="one-time-code" maxLength={6} />
+              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: remember }} onPress={() => setRemember(!remember)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 }}>
+                <Ionicons name={remember ? 'checkbox' : 'square-outline'} size={24} color={colors.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text>{t('signin.rememberDevice')}</Text>
+                  <Text variant="small" muted>{t('signin.rememberHint')}</Text>
+                </View>
+              </Pressable>
               <Button title={t('signin.verify')} loading={busy} disabled={code.length !== 6} onPress={() => run(async () => {
-                await api('/api/auth/totp/verify', { method: 'POST', body: { code }, profile: false });
+                const result = await api<{ deviceToken?: string }>('/api/auth/totp/verify',
+                  { method: 'POST', body: { code, rememberDevice: remember }, profile: false });
+                if (result.deviceToken) await storeDeviceToken(result.deviceToken);
                 await refresh();
                 router.replace('/');
               })} />
             </View>
           ) : null}
 
+          {isGuest && step !== 'mfa' ? (
+            <Button title={t('guest.keepListening')} kind="ghost"
+              onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+          ) : null}
           {error ? <Text color={colors.danger} accessibilityLiveRegion="polite">{error}</Text> : null}
 
           {step === 'email' || step === 'code' ? (
             <Button title={t('signin.staff')} kind="ghost" onPress={() => { setError(null); setStep('password'); }} />
+          ) : null}
+          {step !== 'mfa' ? (
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.lg }}>
+              <Pressable accessibilityRole="link" onPress={() => router.push('/privacy')} style={{ padding: space.xs }}>
+                <Text variant="small" color={colors.primary}>{t('legal.privacy')}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="link" onPress={() => router.push('/terms')} style={{ padding: space.xs }}>
+                <Text variant="small" color={colors.primary}>{t('legal.terms')}</Text>
+              </Pressable>
+            </View>
           ) : null}
           {CAN_CHANGE_SERVER ? <ServerAddress onChanged={() => void refresh()} /> : null}
         </ScrollView>
@@ -161,8 +198,33 @@ export default function SignIn() {
 
   async function create() {
     if (username.length < 3 || password.length < 8 || repeat !== password) return;
-    await run(async () => finish(await signIn({ username, password }, '/api/auth/register')));
+    await run(async () => {
+      const result = await signIn({ username, password }, '/api/auth/register');
+      // Back to the story they were on: it's the same listener, now with an account.
+      if (forAccount && isGuest && router.canGoBack()) router.back();
+      else await finish(result);
+    });
   }
+}
+
+// Google's own button style: white, a grey outline and the four-colour G (their branding rules).
+const GOOGLE_G = require('../../assets/images/google-g.png');
+
+function GoogleButton() {
+  const { t } = useI18n();
+  const colors = useColors();
+  return (
+    <View style={{ gap: space.md }}>
+      <Pressable accessibilityRole="button" onPress={() => window.location.assign(`${getApiBase()}/api/auth/google/start`)}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.md,
+          minHeight: 48, borderRadius: 999, borderWidth: 1, borderColor: '#747775',
+          backgroundColor: pressed ? '#F2F2F2' : '#FFFFFF' })}>
+        <Image source={GOOGLE_G} style={{ width: 20, height: 20 }} accessibilityIgnoresInvertColors />
+        <Text style={{ color: '#1F1F1F', fontWeight: '600' }}>{t('signin.google')}</Text>
+      </Pressable>
+      <Text variant="small" muted style={{ textAlign: 'center', color: colors.muted }}>{t('signin.or')}</Text>
+    </View>
+  );
 }
 
 // Review builds only: which desktop the app talks to, changeable when the desktop's address changes.

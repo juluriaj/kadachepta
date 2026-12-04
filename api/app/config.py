@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://kathachepta:kathachepta@localhost:5432/kathachepta"
     secret_key: str = "dev-only-secret-change-me"
     public_base_url: str = "http://localhost:8080"
+    public_site_url: str = "https://kathachepta.com"  # the public website, for canonical links and the sitemap
 
     # Storage: "local" keeps files under media_root (also on the Lightsail pilot); "s3" for a Lightsail bucket comes later.
     storage_backend: str = "local"
@@ -27,9 +28,11 @@ class Settings(BaseSettings):
     # Expo web export of the listener app (app/dist). When present it is served at "/".
     app_root: Path = Path(__file__).resolve().parents[2] / "app" / "dist"
 
-    session_ttl_hours: int = 12
+    session_ttl_hours: int = 12  # web, editors and admins
+    listener_session_days: int = 60  # web, everyone else: counted from their last visit, like the phone apps
     access_token_minutes: int = 15
     refresh_token_days: int = 60
+    trusted_device_days: int = 30  # "remember this device": staff skip the authenticator code there for this long
     otp_ttl_minutes: int = 10
     staff_mfa_required: bool = False  # forced on in production by validate()
     cookie_secure: bool = False
@@ -43,6 +46,11 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = "KathaChepta <no-reply@kathachepta.com>"
 
+    # "Continue with Google" (web): a Google Cloud OAuth client of type "Web application" whose redirect URI is
+    # <public_base_url>/api/auth/google/callback. Off while either is empty.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
     # "name:token:cap1,cap2;name2:token2:cap3" — registered or updated at startup.
     bootstrap_workers: str = ""
     job_lease_seconds: int = 900
@@ -52,6 +60,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
 
     def validate_for_runtime(self) -> list[str]:
         problems = []
@@ -74,6 +86,8 @@ class Settings(BaseSettings):
             warnings.append(f"Email can't be delivered through {self.smtp_host}:{self.smtp_port}, so email sign-in "
                             "codes fail. Set KC_SMTP_HOST, KC_SMTP_USERNAME and KC_SMTP_PASSWORD (Amazon SES or "
                             "Zoho), or KC_EMAIL_ENABLED=false.")
+        if bool(self.google_client_id) != bool(self.google_client_secret):
+            warnings.append("Google sign-in is off: set both KC_GOOGLE_CLIENT_ID and KC_GOOGLE_CLIENT_SECRET.")
         return warnings
 
 
