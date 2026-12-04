@@ -10,7 +10,7 @@ import { Button, Chip, ErrorState, Loading, Screen, Text, useColors } from '@/co
 import { api } from '@/lib/api';
 import { downloadsSupported, listDownloads, removeDownload, type DownloadEntry } from '@/lib/downloads';
 import { useI18n } from '@/lib/i18n';
-import { useSession } from '@/lib/session';
+import { askForAccount, useSession } from '@/lib/session';
 import { space } from '@/lib/theme';
 import type { Story } from '@/lib/types';
 
@@ -91,6 +91,7 @@ export default function Library() {
 function Playlists() {
   const { t } = useI18n();
   const colors = useColors();
+  const { isGuest } = useSession();
   const playlists = usePlaylists();
   const [creating, setCreating] = useState(false);
   const items = playlists.data?.items ?? [];
@@ -103,7 +104,7 @@ function Playlists() {
           router.push(`/playlist/${playlist.id}`);
         }} />
       ) : (
-        <Button kind="secondary" title={t('playlist.new')} onPress={() => setCreating(true)}
+        <Button kind="secondary" title={t('playlist.new')} onPress={() => (isGuest ? askForAccount() : setCreating(true))}
           icon={<Ionicons name="add" size={18} color={colors.text} />} />
       )}
       {playlists.error ? <ErrorState error={playlists.error} onRetry={() => void playlists.refetch()} /> : null}

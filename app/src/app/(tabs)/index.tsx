@@ -6,8 +6,9 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { BookTile, SetTile } from '@/components/sets';
+import { Notice } from '@/components/Notice';
 import { NarratorTile, Shelf, ShelfRow } from '@/components/stories';
-import { Avatar, Chip, ErrorState, Loading, Screen, Text, useColors } from '@/components/ui';
+import { Avatar, Button, Chip, ErrorState, Loading, Screen, Text, useColors } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useI18n, type TranslationKey } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
@@ -29,7 +30,7 @@ function greetingKey(): TranslationKey {
 export default function Home() {
   const { t, title, language } = useI18n();
   const colors = useColors();
-  const { profile } = useSession();
+  const { profile, isGuest } = useSession();
   const [duration, setDuration] = useState('any');
   const [moment, setMoment] = useState<string | null>(null);
   const home = useQuery({
@@ -47,7 +48,7 @@ export default function Home() {
       .filter((shelf) => shelf.items.length || (!filtering && (shelf.sets?.length || shelf.books?.length || shelf.narrators?.length)));
   }, [home.data, duration, moment]);
 
-  const updates = useQuery({ queryKey: ['updates', profile?.id], enabled: profile?.kind === 'adult',
+  const updates = useQuery({ queryKey: ['updates', profile?.id], enabled: profile?.kind === 'adult' && !isGuest,
     queryFn: () => api<Updates>('/api/me/updates') });
   const unread = updates.data?.unread ?? 0;
   const shelfTitle = (shelf: ShelfType) => shelf.collection
@@ -65,7 +66,7 @@ export default function Home() {
           hitSlop={8} style={{ padding: space.xs }}>
           <Ionicons name="search" size={24} color={colors.text} />
         </Pressable>
-        {profile.kind === 'adult' ? (
+        {profile.kind === 'adult' && !isGuest ? (
           <Pressable onPress={() => router.push('/updates')} accessibilityRole="button" hitSlop={8} style={{ padding: space.xs }}
             accessibilityLabel={unread ? `${t('home.updates')} (${unread})` : t('home.updates')}>
             <Ionicons name="notifications-outline" size={24} color={colors.text} />
@@ -75,9 +76,13 @@ export default function Home() {
             ) : null}
           </Pressable>
         ) : null}
-        <Pressable onPress={() => router.push('/profiles')} accessibilityRole="button" accessibilityLabel={t('profiles.who')}>
-          <Avatar avatar={profile.avatar} size={36} />
-        </Pressable>
+        {isGuest ? (
+          <Button kind="ghost" title={t('signin.verify')} onPress={() => router.push('/sign-in')} />
+        ) : (
+          <Pressable onPress={() => router.push('/profiles')} accessibilityRole="button" accessibilityLabel={t('profiles.who')}>
+            <Avatar avatar={profile.avatar} size={36} />
+          </Pressable>
+        )}
       </>
     }>
       <ScrollView contentContainerStyle={{ gap: space.xl, paddingBottom: space.xxl }}
@@ -88,8 +93,9 @@ export default function Home() {
           <LanguageSwitch />
         </View>
         <Text variant="title" accessibilityRole="header" style={{ paddingHorizontal: space.lg }}>
-          {t(greetingKey(), { name: profile.name })}
+          {isGuest ? t(greetingKey(), { name: '' }).replace(/,\s*$/, '') : t(greetingKey(), { name: profile.name })}
         </Text>
+        {profile.kind === 'adult' ? <Notice /> : null}
 
         {moments.length ? (
           <ScrollView horizontal accessibilityRole="radiogroup" accessibilityLabel={t('family.moments')} showsHorizontalScrollIndicator={false}

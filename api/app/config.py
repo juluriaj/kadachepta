@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     # Expo web export of the listener app (app/dist). When present it is served at "/".
     app_root: Path = Path(__file__).resolve().parents[2] / "app" / "dist"
 
-    session_ttl_hours: int = 12
+    session_ttl_hours: int = 12  # web, editors and admins
+    listener_session_days: int = 60  # web, everyone else: counted from their last visit, like the phone apps
     access_token_minutes: int = 15
     refresh_token_days: int = 60
     trusted_device_days: int = 30  # "remember this device": staff skip the authenticator code there for this long

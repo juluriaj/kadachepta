@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 
 import {
-  api, clientKind, forgetParentPin, getDeviceToken, getProfileId, loadStoredSession, markSignedIn, onSignedOut, setProfileId,
-  storeTokens,
+  api, clientKind, forgetParentPin, getDeviceToken, getProfileId, hasStoredSignIn, loadStoredSession, markSignedIn,
+  OfflineError, onAccountRequired, onSignedOut, refreshAfter401, setProfileId, storeTokens,
 } from './api';
 import { useI18n, type UiLanguage } from './i18n';
 import { getEngine } from './player/engine';
@@ -19,8 +20,8 @@ export type Session = {
   uiLanguage?: UiLanguage;
   mfaRequired?: boolean;
   mfaEnrollmentRequired?: boolean;
-  emailSignIn?: boolean;  // signed out: whether the server sends email sign-in codes
-  googleSignIn?: boolean;  // signed out: whether "Continue with Google" is set up
+  emailSignIn?: boolean;  // signed out or a guest: whether the server sends email sign-in codes
+  googleSignIn?: boolean;  // signed out or a guest: whether "Continue with Google" is set up
 };
 
 export type Profile = {
@@ -46,6 +47,8 @@ type SessionContext = {
   profile: Profile | null;
   isStaff: boolean;
   isNarrator: boolean;
+  isGuest: boolean;  // listening without an account
+  startGuest: () => Promise<boolean>;
   selectProfile: (id: number | null) => Promise<void>;
   signIn: (body: Record<string, unknown>, path?: string) => Promise<Session>;
   signOut: () => Promise<void>;
@@ -56,10 +59,22 @@ type SessionContext = {
 const Context = createContext<SessionContext | null>(null);
 // Editors and admins use the studio; narrators are listeners too (a household plus the Studio tab).
 const STAFF_ROLES = new Set(['editor', 'admin']);
+// Web pages that work signed out, so opening one doesn't start a guest.
+const SIGNED_OUT_PAGES = /^\/(sign-in|studio|privacy|terms)(\/|$)/;
+
+// For the few buttons that open a form: guests go to "create an account" first, so nothing they type is lost.
+// Everything else is caught when the server answers "account-required".
+export const askForAccount = () => router.push('/sign-in?for=account');
+
+type Tokens = { accessToken?: string; refreshToken?: string };
+
+async function keepTokens(result: Tokens) {
+  if (result.accessToken && result.refreshToken) await storeTokens(result.accessToken, result.refreshToken);
+}
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const { setLanguage } = useI18n();
+  const { language: uiLanguage, setLanguage } = useI18n();
   const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   // A language picked on the sign-in screen, saved to the account once it signs in.
@@ -72,20 +87,50 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Listening without signing in: the server keeps an account for this device, which signing up makes permanent.
+  const guestRequest = useRef<Promise<Session> | null>(null);
+  const requestGuest = useCallback(() => {
+    guestRequest.current ??= (async () => {
+      const guest = await api<Session & Tokens>('/api/auth/guest',
+        { method: 'POST', body: { client: clientKind, uiLanguage: pickedLanguage.current ?? uiLanguage }, profile: false,
+          timeoutMs: 8_000 });
+      await keepTokens(guest);
+      markSignedIn();
+      return guest;
+    })().finally(() => { guestRequest.current = null; });
+    return guestRequest.current;
+  }, [uiLanguage]);
+
   // Startup waits on this one, so it gives up quickly: an unreachable server leads to the sign-in screen,
   // where review builds can change the server address, instead of an endless spinner.
   const sessionQuery = useQuery({
     queryKey: ['session'], enabled: loaded, staleTime: 60_000,
-    queryFn: () => api<Session>('/api/session', { profile: false, timeoutMs: 8_000 }),
+    queryFn: async () => {
+      const ask = () => api<Session>('/api/session', { profile: false, timeoutMs: 8_000 });
+      let current = await ask();
+      // Phones: the access token lasts 15 minutes, so most launches have to renew it first.
+      if (!current.authenticated && await refreshAfter401()) current = await ask();
+      if (current.authenticated) return current;
+      if (hasStoredSignIn()) throw new OfflineError('Couldn’t renew the sign-in.');  // never replace it with a guest
+      if (Platform.OS === 'web' && SIGNED_OUT_PAGES.test(window.location.pathname)) return current;
+      return requestGuest().catch(() => current);
+    },
   });
   const session = useMemo<Session>(() => sessionQuery.data ?? { authenticated: false }, [sessionQuery.data]);
   useEffect(() => {
     if (session.authenticated) markSignedIn();  // a restored session re-arms the one-time sign-out notice
   }, [session.authenticated]);
   const isStaff = STAFF_ROLES.has(session.role ?? '');
+  const isGuest = session.role === 'guest';
   const householdQuery = useQuery({
     queryKey: ['household'], enabled: session.authenticated && !isStaff,
-    queryFn: () => api<Household>('/api/household', { profile: false }),
+    queryFn: async () => {
+      const household = await api<Household>('/api/household', { profile: false });
+      // One profile: nobody to ask about. Set before any screen loads, because links open stories directly.
+      const [only, ...others] = household.profiles;
+      if (only && !others.length && getProfileId() !== only.id) await setProfileId(only.id);
+      return household;
+    },
   });
 
   useEffect(() => {
@@ -103,28 +148,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   useEffect(() => onSignedOut(() => { void clearAll(); }), [clearAll]);
+  useEffect(() => onAccountRequired(askForAccount), []);
 
   const profile = useMemo(() => {
     const profiles = householdQuery.data?.profiles ?? [];
-    return profiles.find((p) => p.id === selected) ?? null;
+    return profiles.find((p) => p.id === selected) ?? (profiles.length === 1 ? profiles[0] : null);
   }, [householdQuery.data, selected]);
+
+  const selectProfile = useCallback(async (id: number | null) => {
+    // State first: setProfileId makes the id visible to the start screen at once, and if the tabs saw it before this
+    // state they would send everyone straight back there, round and round (a single-profile household on a new device).
+    setSelected(id);
+    await setProfileId(id);
+    await queryClient.invalidateQueries({ predicate: (q) => !['session', 'household'].includes(String(q.queryKey[0])) });
+  }, [queryClient]);
 
   const value = useMemo<SessionContext>(() => ({
     ready: loaded && !sessionQuery.isLoading && (!session.authenticated || isStaff || !householdQuery.isLoading),
-    session, household: householdQuery.data, profile, isStaff, isNarrator: session.role === 'narrator',
-    selectProfile: async (id) => {
-      // State first: setProfileId makes the id visible to the start screen at once, and if the tabs saw it before this
-      // state they would send everyone straight back there, round and round (a single-profile household on a new device).
-      setSelected(id);
-      await setProfileId(id);
-      await queryClient.invalidateQueries({ predicate: (q) => !['session', 'household'].includes(String(q.queryKey[0])) });
+    session, household: householdQuery.data, profile, isStaff, isNarrator: session.role === 'narrator', isGuest, selectProfile,
+    startGuest: async () => {
+      try {
+        queryClient.setQueryData(['session'], await requestGuest());
+        return true;
+      } catch {
+        return false;
+      }
     },
     signIn: async (body, path) => {
       const target = path ?? (body.code ? '/api/auth/otp/verify' : '/api/login');
       const device = target === '/api/login' ? getDeviceToken() : null;  // a remembered device skips the code
-      const result = await api<Session & { accessToken?: string; refreshToken?: string }>(target,
+      // Phones: an access token past its 15 minutes wouldn't say which guest is signing up.
+      if (isGuest) await refreshAfter401();
+      const result = await api<Session & Tokens>(target,
         { method: 'POST', body: { ...body, client: clientKind, ...(device ? { deviceToken: device } : {}) }, profile: false });
-      if (result.accessToken && result.refreshToken) await storeTokens(result.accessToken, result.refreshToken);
+      await keepTokens(result);
       markSignedIn();
       const picked = pickedLanguage.current;
       if (picked && result.authenticated && !STAFF_ROLES.has(result.role ?? '') && picked !== result.uiLanguage) {
@@ -136,8 +193,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
       }
       pickedLanguage.current = null;
+      // Nothing the guest loaded (their home, their profile) belongs to the account that just signed in.
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
       queryClient.setQueryData(['session'], result);
-      await queryClient.invalidateQueries({ queryKey: ['household'] });
       return result;
     },
     signOut: async () => {
@@ -166,8 +224,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await api('/api/me/preferences', { method: 'PATCH', profile: false, body: { uiLanguage: language } });
       await queryClient.invalidateQueries({ queryKey: ['household'] });
     },
-  }), [loaded, sessionQuery.isLoading, session, isStaff, householdQuery.data, householdQuery.isLoading, profile,
-    queryClient, clearAll, setLanguage]);
+  }), [loaded, sessionQuery.isLoading, session, isStaff, isGuest, householdQuery.data, householdQuery.isLoading, profile,
+    queryClient, clearAll, requestGuest, selectProfile, setLanguage]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

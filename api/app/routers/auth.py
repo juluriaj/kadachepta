@@ -1,6 +1,7 @@
 """Sign-in flows.
 
-- Everyone: username/email + password, then TOTP for staff. Listeners create their own account with a username.
+- Guests: listening needs no sign-in. The app gives each device a guest account (services/guests.py).
+- Everyone else: username/email + password, then TOTP for staff. Listeners create their own account with a username.
 - Web: "Continue with Google" when configured (routers/google_auth.py), then TOTP for staff the same way.
 - Listeners, when email is on (KC_EMAIL_ENABLED): passwordless email one-time code (creates the account on first use).
 - Web gets an httpOnly session cookie; mobile gets access + rotating refresh tokens.
@@ -25,16 +26,17 @@ from sqlalchemy.orm import Session
 from .. import ratelimit
 from ..auth import (
     DEVICE_COOKIE, SESSION_COOKIE, Identity, audit, create_session, forget_devices, optional_identity,
-    remembered_device, require_identity, utcnow,
+    remembered_device, require_account, require_identity, utcnow, web_lifetime,
 )
 from ..config import get_settings
 from ..db import get_db
 from ..mailer import send_email
 from ..models import AuthSession, EmailOtp, User
 from ..security import (
-    STAFF_ROLES, hash_password, new_otp_code, new_totp_secret, permissions_for, token_hash, totp_uri,
+    GUEST_ROLE, STAFF_ROLES, hash_password, new_otp_code, new_totp_secret, permissions_for, token_hash, totp_uri,
     verify_password, verify_totp,
 )
+from ..services.guests import create_guest, new_listener, tidy_guests
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -49,6 +51,11 @@ class PasswordLogin(BaseModel):
     password: str = Field(min_length=1, max_length=512)
     client: Client = "web"
     deviceToken: str | None = Field(default=None, max_length=128)  # apps: a remembered device (web uses a cookie)
+
+
+class GuestStart(BaseModel):
+    client: Client = "web"
+    uiLanguage: Literal["en", "te"] = "en"
 
 
 class Registration(BaseModel):
@@ -110,7 +117,7 @@ def session_response(db: Session, user: User, request: Request, response: Respon
         body["accessTokenExpiresIn"] = get_settings().access_token_minutes * 60
     else:
         token = create_session(db, user, "web", request, mfa_verified=mfa_verified)
-        _set_cookie(response, token)
+        _set_cookie(response, token, user)
     db.commit()
     return body
 
@@ -126,10 +133,10 @@ def remembered(db: Session, user: User, request: Request, token: str | None) -> 
     return device is not None
 
 
-def _set_cookie(response: Response, token: str) -> None:
+def _set_cookie(response: Response, token: str, user: User) -> None:
     settings = get_settings()
     response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=settings.cookie_secure,
-                        max_age=settings.session_ttl_hours * 3600, path="/")
+                        max_age=int(web_lifetime(user).total_seconds()), path="/")
 
 
 @router.post("/login")
@@ -151,8 +158,21 @@ def password_login(payload: PasswordLogin, request: Request, response: Response,
     return session_response(db, user, request, response, payload.client, mfa_verified=verified)
 
 
+@router.post("/auth/guest")
+def start_guest(payload: GuestStart, request: Request, response: Response,
+                identity: Identity | None = Depends(optional_identity), db: Session = Depends(get_db)):
+    """Listening without signing in. A device that's already signed in keeps its account."""
+    if identity:
+        return session(request, response, identity, db)
+    ratelimit.limit_ip(request, "guest", 120, 60 * 60)  # generous: Indian phone networks share addresses
+    tidy_guests(db)
+    body = session_response(db, create_guest(db, payload.uiLanguage), request, response, payload.client)
+    return {**body, **_sign_in_options()}
+
+
 @router.post("/auth/register")
-def register(payload: Registration, request: Request, response: Response, db: Session = Depends(get_db)):
+def register(payload: Registration, request: Request, response: Response,
+             identity: Identity | None = Depends(optional_identity), db: Session = Depends(get_db)):
     ratelimit.limit_ip(request, "register", 10, 60 * 60)
     username = payload.username.strip().lower()
     if not USERNAME.match(username):
@@ -162,10 +182,9 @@ def register(payload: Registration, request: Request, response: Response, db: Se
     taken = HTTPException(status_code=409, detail="That username is taken. Try another one.")
     if db.scalar(select(User.id).where(func.lower(User.username) == username)):
         raise taken
-    user = User(username=username, role="listener", display_name=username, password_hash=hash_password(payload.password))
-    db.add(user)
     try:
-        db.flush()
+        user = new_listener(db, identity, username=username, display_name=username,
+                            password_hash=hash_password(payload.password))
     except IntegrityError:  # someone took it a moment ago
         db.rollback()
         raise taken from None
@@ -198,7 +217,8 @@ def request_otp(payload: OtpRequest, request: Request, db: Session = Depends(get
 
 
 @router.post("/auth/otp/verify")
-def verify_otp(payload: OtpVerify, request: Request, response: Response, db: Session = Depends(get_db)):
+def verify_otp(payload: OtpVerify, request: Request, response: Response,
+               identity: Identity | None = Depends(optional_identity), db: Session = Depends(get_db)):
     _require_email()
     email = payload.email.lower()
     ratelimit.limit_ip(request, "otp-verify", 20, 15 * 60)
@@ -213,9 +233,7 @@ def verify_otp(payload: OtpVerify, request: Request, response: Response, db: Ses
     otp.consumed_at = utcnow()
     user = db.scalars(select(User).where(func.lower(User.email) == email)).first()
     if not user:
-        user = User(email=email, role="listener", display_name=email.split("@")[0])
-        db.add(user)
-        db.flush()
+        user = new_listener(db, identity, email=email, display_name=email.split("@")[0])
         audit(db, "account.created", request, user.id, method="email-otp")
     if user.disabled_at:
         raise HTTPException(status_code=403, detail="This account is disabled.")
@@ -262,19 +280,35 @@ def logout(request: Request, response: Response, identity: Identity | None = Dep
     return {"ok": True}
 
 
+def _sign_in_options() -> dict:
+    """What the sign-in screen offers people without an account."""
+    settings = get_settings()
+    return {"emailSignIn": settings.email_enabled, "googleSignIn": settings.google_enabled}
+
+
 @router.get("/session")
-def session(identity: Identity | None = Depends(optional_identity)):
+def session(request: Request, response: Response, identity: Identity | None = Depends(optional_identity),
+            db: Session = Depends(get_db)):
     if not identity:
-        settings = get_settings()  # what the sign-in screen offers
-        return {"authenticated": False, "emailSignIn": settings.email_enabled, "googleSignIn": settings.google_enabled}
-    body = {**identity.public(), **_mfa_state(identity.user)}
+        return {"authenticated": False, **_sign_in_options()}
+    user, row = identity.user, identity.session
+    if row.kind == "web" and user.role not in STAFF_ROLES:
+        # Opening the app starts the 60 days again, so people who keep listening are never signed out.
+        expires = utcnow() + web_lifetime(user)
+        if expires - row.expires_at > timedelta(days=1):
+            row.expires_at = expires
+            db.commit()
+            _set_cookie(response, request.cookies[SESSION_COOKIE], user)
+    body = {**identity.public(), **_mfa_state(user)}
+    if user.role == GUEST_ROLE:
+        body.update(_sign_in_options())
     if identity.session.mfa_verified:
         body.update(mfaRequired=False, mfaEnrollmentRequired=False)
     return body
 
 
 @router.post("/auth/totp/setup")
-def totp_setup(identity: Identity = Depends(require_identity), db: Session = Depends(get_db)):
+def totp_setup(identity: Identity = Depends(require_account), db: Session = Depends(get_db)):
     user = identity.user
     if user.totp_enabled:
         raise HTTPException(status_code=409, detail="Two-factor authentication is already enabled.")

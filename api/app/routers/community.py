@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..auth import Identity, require, utcnow
+from ..auth import Identity, require, require_account, utcnow
 from ..db import get_db
 from ..models import (
     AudioAsset, NarratorFollow, NarratorMessage, NarratorProfile, Notification, Profile, Review, StoryRating, User,
@@ -80,7 +80,7 @@ class RatingIn(BaseModel):
     reaction: Literal["love", "like", "okay", "sleepy"] | None = None
 
 
-@router.post("/api/stories/{asset_id}/rating")
+@router.post("/api/stories/{asset_id}/rating", dependencies=[Depends(require_account)])
 def rate(asset_id: str, payload: RatingIn, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     asset, _ = _story(db, profile, asset_id)
     if ratings.own_work(profile, asset, _owner(db, profile)):
@@ -118,7 +118,7 @@ def _adult(profile: Profile) -> None:
         raise HTTPException(status_code=403, detail="Reviews, follows and narrator ratings are for grown-ups' profiles.")
 
 
-@router.post("/api/stories/{asset_id}/review")
+@router.post("/api/stories/{asset_id}/review", dependencies=[Depends(require_account)])
 def write_review(asset_id: str, payload: ReviewIn, profile: Profile = Depends(current_profile),
                  db: Session = Depends(get_db)):
     _adult(profile)
@@ -132,7 +132,7 @@ def write_review(asset_id: str, payload: ReviewIn, profile: Profile = Depends(cu
     return community_payload(db, profile, asset)
 
 
-@router.delete("/api/stories/{asset_id}/review")
+@router.delete("/api/stories/{asset_id}/review", dependencies=[Depends(require_account)])
 def delete_review(asset_id: str, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     asset, _ = _story(db, profile, asset_id)
     db.query(Review).filter(Review.profile_id == profile.id, Review.audio_asset_id == asset.id).delete()
@@ -144,7 +144,7 @@ class ReportIn(BaseModel):
     reason: Literal["inappropriate", "personal-info", "spam", "unkind", "other"]
 
 
-@router.post("/api/reviews/{review_id}/report")
+@router.post("/api/reviews/{review_id}/report", dependencies=[Depends(require_account)])
 def report(review_id: int, payload: ReportIn, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     _adult(profile)
     review = db.get(Review, review_id)
@@ -226,7 +226,7 @@ def _named_score(db: Session, key: str, assets: list[AudioAsset]) -> dict[str, A
     return ratings.people_scores(db, {key: [a.id for a in assets]})[key]
 
 
-@router.post("/api/narrators/named/{name}/rating")
+@router.post("/api/narrators/named/{name}/rating", dependencies=[Depends(require_account)])
 def rate_named(name: str, payload: NarratorRatingIn, profile: Profile = Depends(current_profile),
                db: Session = Depends(get_db)):
     key, _, stories = _named_stories(db, profile, name)
@@ -235,7 +235,7 @@ def rate_named(name: str, payload: NarratorRatingIn, profile: Profile = Depends(
     return {"narration": _named_score(db, key, assets), "rating": _narrator_rating(db, profile, key, assets)}
 
 
-@router.post("/api/narrators/named/{name}/follow")
+@router.post("/api/narrators/named/{name}/follow", dependencies=[Depends(require_account)])
 def follow_named(name: str, payload: FollowIn, profile: Profile = Depends(current_profile),
                  db: Session = Depends(get_db)):
     _adult(profile)
@@ -245,7 +245,7 @@ def follow_named(name: str, payload: FollowIn, profile: Profile = Depends(curren
     return {"following": payload.following}
 
 
-@router.post("/api/stories/{asset_id}/series/follow")
+@router.post("/api/stories/{asset_id}/series/follow", dependencies=[Depends(require_account)])
 def follow_series(asset_id: str, payload: FollowIn, profile: Profile = Depends(current_profile),
                   db: Session = Depends(get_db)):
     """Hear when the next chapter of this story's series (an audiobook, or an album of chapters) comes out."""
@@ -313,7 +313,7 @@ class NoteIn(BaseModel):
     storyId: str | None = Field(default=None, max_length=32)
 
 
-@router.post("/api/narrators/{user_id}/notes", status_code=201)
+@router.post("/api/narrators/{user_id}/notes", status_code=201, dependencies=[Depends(require_account)])
 def send_note(user_id: int, payload: NoteIn, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     _adult(profile)
     narrator = db.get(User, user_id)
@@ -334,7 +334,7 @@ def send_note(user_id: int, payload: NoteIn, profile: Profile = Depends(current_
     return _notes(db, profile, narrator)
 
 
-@router.post("/api/narrators/{user_id}/rating")
+@router.post("/api/narrators/{user_id}/rating", dependencies=[Depends(require_account)])
 def rate_account_narrator(user_id: int, payload: NarratorRatingIn, profile: Profile = Depends(current_profile),
                           db: Session = Depends(get_db)):
     user = db.get(User, user_id)
@@ -346,7 +346,7 @@ def rate_account_narrator(user_id: int, payload: NarratorRatingIn, profile: Prof
     return {"narration": ratings.narrator_scores(db, [user_id])[user_id], "rating": _narrator_rating(db, profile, key, assets)}
 
 
-@router.post("/api/narrators/{user_id}/follow")
+@router.post("/api/narrators/{user_id}/follow", dependencies=[Depends(require_account)])
 def follow(user_id: int, payload: FollowIn, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     _adult(profile)
     user = db.get(User, user_id)
@@ -445,7 +445,7 @@ class NotifySettings(BaseModel):
     series: bool | None = None
 
 
-@router.post("/api/me/notification-settings")
+@router.post("/api/me/notification-settings", dependencies=[Depends(require_account)])
 def notification_settings(payload: NotifySettings, profile: Profile = Depends(current_profile),
                           db: Session = Depends(get_db)):
     _adult(profile)

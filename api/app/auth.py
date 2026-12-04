@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
 from .models import AuditLog, AuthSession, User
-from .security import STAFF_ROLES, new_token, permissions_for, token_hash
+from .security import GUEST_ROLE, STAFF_ROLES, new_token, permissions_for, token_hash
 
 SESSION_COOKIE = "kc_session"
 # A remembered device (web): lets its owner skip the authenticator code at sign-in. It is not a session itself.
@@ -64,11 +64,19 @@ def audit(db: Session, action: str, request: Request | None = None, user_id: int
     db.add(AuditLog(actor_user_id=user_id, action=action, detail=detail, ip=client_ip(request) if request else None))
 
 
+def web_lifetime(user: User) -> timedelta:
+    """How long a browser stays signed in: a working day for staff, weeks for families."""
+    settings = get_settings()
+    if user.role in STAFF_ROLES:
+        return timedelta(hours=settings.session_ttl_hours)
+    return timedelta(days=settings.listener_session_days)
+
+
 def create_session(db: Session, user: User, kind: str, request: Request | None, *,
                    family_id: str | None = None, mfa_verified: bool = False) -> str:
     settings = get_settings()
     lifetime = {
-        "web": timedelta(hours=settings.session_ttl_hours),
+        "web": web_lifetime(user),
         "access": timedelta(minutes=settings.access_token_minutes),
         "refresh": timedelta(days=settings.refresh_token_days),
         "device": timedelta(days=settings.trusted_device_days),
@@ -102,6 +110,9 @@ def _lookup(db: Session, token: str, kinds: tuple[str, ...]) -> AuthSession | No
         return None
     if row.user.disabled_at:
         return None
+    # A listener who became an editor doesn't keep a listener's long session.
+    if row.kind == "web" and row.user.role in STAFF_ROLES and row.created_at + web_lifetime(row.user) < utcnow():
+        return None
     return row
 
 
@@ -133,6 +144,14 @@ def optional_identity(request: Request, db: Session = Depends(get_db)) -> Identi
 def require_identity(identity: Identity | None = Depends(optional_identity)) -> Identity:
     if not identity:
         raise HTTPException(status_code=401, detail="Login required.")
+    return identity
+
+
+def require_account(identity: Identity = Depends(require_identity)) -> Identity:
+    """For what guests can't do: the app answers this code by offering to create an account."""
+    if identity.role == GUEST_ROLE:
+        raise HTTPException(status_code=403, detail={"error": "Create a free account or sign in to do this.",
+                                                     "code": "account-required"})
     return identity
 
 

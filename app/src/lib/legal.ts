@@ -13,12 +13,15 @@ const contact = (): string =>
 
 export const PRIVACY: LegalDocument = {
   title: 'Privacy policy',
-  updated: '2 November 2026',
+  updated: '4 December 2026',
   sections: [
     { heading: 'Who we are', paragraphs: [
       'KathaChepta is a story-listening app for families, at kathachepta.com. "We" means the KathaChepta team.',
     ] },
     { heading: 'What we collect', paragraphs: [
+      'Listening without an account: we don\'t ask who you are. We keep what was played and how far, favorites, and the '
+        + 'app language, linked to your device so you can pick up where you left off. If you create an account on that '
+        + 'device, they move into it.',
       'Your account: a username and password (the password is stored only as a one-way hash), and, if you add them, '
         + 'your name, email address, phone number and how you would like to be contacted.',
       'If you continue with Google: Google tells us your name, your email address and an ID for your Google account. '
@@ -38,7 +41,8 @@ export const PRIVACY: LegalDocument = {
     ] },
     { heading: 'What we never do', paragraphs: [
       'We show no ads. We do not sell or rent personal data. We use no third-party analytics or advertising '
-        + 'trackers, and we never track children for advertising. On the web, cookies are used only to sign you in and keep you signed in.',
+        + 'trackers, and we never track children for advertising. On the web, cookies are used only to sign you in '
+        + 'and keep you signed in, or to remember your place when you listen without an account.',
     ] },
     { heading: 'How we use it', paragraphs: [
       'To run the app: signing in, playing stories, family profiles, and suggestions based on what your family has '
@@ -46,7 +50,9 @@ export const PRIVACY: LegalDocument = {
         + 'editors). To answer your feedback. To keep the service and your account secure.',
     ] },
     { heading: 'Children', paragraphs: [
-      'Children do not have accounts. A parent or guardian creates children\'s profiles in their own account and is '
+      'Children do not have accounts, and child profiles, which show only stories right for their age, need a parent\'s '
+        + 'account. Please choose the stories yourself when a child listens without one.',
+      'A parent or guardian creates children\'s profiles in their own account and is '
         + 'responsible for them. Children\'s profiles cannot write or see reviews, and settings sit behind the '
         + 'parental PIN. Suggestions for a child come only from what that profile listens to in KathaChepta.',
     ] },
@@ -63,6 +69,9 @@ export const PRIVACY: LegalDocument = {
         + 'reviews), your contact details, your password and your feedback messages. A record that the account '
         + 'existed, without personal details, stays for our security records. Backups are kept for up to 14 days, '
         + 'so deleted data leaves them within that time.',
+      'Without an account, your place and favorites are kept for 60 days after your last visit. After that nobody can '
+        + 'open them, we delete the technical details (such as the IP address), and only anonymous listening counts stay. '
+        + 'Clearing your browser\'s data disconnects them from you at once.',
     ] },
     { heading: 'Your choices', paragraphs: [
       'See and correct your details in Account. Download a copy of your data (Family > Download my data). Delete your '
@@ -81,15 +90,16 @@ export const PRIVACY: LegalDocument = {
 
 export const TERMS: LegalDocument = {
   title: 'Terms of use',
-  updated: '2 November 2026',
+  updated: '4 December 2026',
   sections: [
     { heading: 'The service', paragraphs: [
       'KathaChepta lets families listen to stories and lets narrators submit recordings. It is free during the pilot. '
         + 'Features may change, and the service may sometimes be unavailable.',
     ] },
     { heading: 'Your account', paragraphs: [
-      'You must be 18 or older to create an account. Children use KathaChepta only through a parent\'s or guardian\'s '
-        + 'account. Give accurate details and keep your password to yourself: you are responsible for what happens in '
+      'You can listen without an account. These terms apply then too.',
+      'You must be 18 or older to create an account. Children use KathaChepta only with a parent or guardian, '
+        + 'who sets up their profiles. Give accurate details and keep your password to yourself: you are responsible for what happens in '
         + 'your account, including the profiles you create for children.',
     ] },
     { heading: 'Using KathaChepta fairly', paragraphs: [

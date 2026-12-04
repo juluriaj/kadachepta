@@ -14,7 +14,7 @@ from .. import jobs
 from ..auth import Identity, audit, require, utcnow
 from ..db import get_db
 from ..models import AudioAsset, AuthSession, Job, User, Worker
-from ..security import hash_password
+from ..security import GUEST_ROLE, hash_password
 from ..services.assets import iso
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -91,7 +91,7 @@ def find_users(q: str = "", identity: Identity = Depends(require("users.manage")
     if len(text) < 2:
         return {"items": []}
     like = "%" + text.replace("%", "") + "%"  # "_" still matches any one character: harmless here
-    query = (select(User).where(User.disabled_at.is_(None), or_(
+    query = (select(User).where(User.disabled_at.is_(None), User.role != GUEST_ROLE, or_(
         func.lower(User.username).like(like), func.lower(User.email).like(like),
         func.lower(User.display_name).like(like), User.phone.like(like)))
         .order_by(User.last_login_at.desc().nulls_last(), User.id.desc()).limit(25))

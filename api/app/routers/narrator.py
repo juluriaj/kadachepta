@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 from starlette.concurrency import run_in_threadpool
 
 from .. import jobs
-from ..auth import Identity, audit, require, require_identity, utcnow
+from ..auth import Identity, audit, require, require_account, require_identity, utcnow
 from ..config import get_settings
 from ..db import get_db
 from ..models import (
@@ -100,7 +100,7 @@ class Application(BaseModel):
     sampleUploadId: str | None = None
 
 
-@router.post("/apply")
+@router.post("/apply", dependencies=[Depends(require_account)])
 def apply(payload: Application, request: Request, identity: Identity = Depends(require_identity),
           db: Session = Depends(get_db)):
     """Listeners become narrators in one step. Nothing they submit is published without an editor."""

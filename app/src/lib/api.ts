@@ -32,6 +32,15 @@ export function markSignedIn() {
   signedOut = false;
 }
 
+// Guests (listening without an account) tapped something that needs one: the server says so with this code.
+const accountListeners = new Set<() => void>();
+export function onAccountRequired(listener: () => void) {
+  accountListeners.add(listener);
+  return () => {
+    accountListeners.delete(listener);
+  };
+}
+
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -149,7 +158,8 @@ async function refreshAccess(): Promise<boolean> {
         body: JSON.stringify({ refreshToken }),
       }, 10_000);
       if (!response.ok) {
-        await storeTokens(null, null);
+        // Only a refused token ends the sign-in. A server restart or a busy moment doesn't.
+        if (response.status === 401) await storeTokens(null, null);
         return false;
       }
       const body = await response.json();
@@ -170,6 +180,9 @@ export async function authHeaders(): Promise<Record<string, string>> {
   if (!accessToken) await refreshAccess();
   return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
 }
+
+// Phones: a sign-in is still stored, even if the server couldn't be asked about it just now.
+export const hasStoredSignIn = () => !IS_WEB && !!refreshToken;
 
 export async function refreshAfter401() {
   return !IS_WEB && refreshAccess();
@@ -198,7 +211,8 @@ export async function api<T = any>(path: string, { method = 'GET', body, profile
     data = { error: text.slice(0, 200) };
   }
   if (!response.ok) {
-    if (response.status === 401 && !signedOut) {
+    if (response.status === 403 && data.code === 'account-required') accountListeners.forEach((listener) => listener());
+    if (response.status === 401 && !signedOut && !hasStoredSignIn()) {
       signedOut = true;
       signedOutListeners.forEach((listener) => listener());
     }

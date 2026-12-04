@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from ..auth import SESSION_COOKIE, Identity, audit, require, utcnow
+from ..auth import SESSION_COOKIE, Identity, audit, require, require_account, utcnow
 from ..db import get_db
 from ..models import (
     AuthSession, Feedback, Household, ListenerFavorite, ListeningDaily, ListeningProgress, NarratorFollow, Playlist,
@@ -62,7 +62,7 @@ class Onboarding(BaseModel):
     adultName: str | None = Field(default=None, max_length=60)
 
 
-@router.post("/household/onboarding")
+@router.post("/household/onboarding", dependencies=[Depends(require_account)])
 def onboarding(payload: Onboarding, identity: Identity = Depends(require("catalog.read")),
                db: Session = Depends(get_db)):
     household = household_for(db, identity)
@@ -102,7 +102,7 @@ def _check_profile(payload: ProfileIn) -> None:
         raise HTTPException(status_code=400, detail=f"Unknown avatar. Choose one of: {', '.join(AVATARS)}.")
 
 
-@router.post("/household/profiles", status_code=201)
+@router.post("/household/profiles", status_code=201, dependencies=[Depends(require_account)])
 def create_profile(payload: ProfileIn, x_parent_pin: str | None = Header(None),
                    identity: Identity = Depends(require("catalog.read")), db: Session = Depends(get_db)):
     household = household_for(db, identity)
@@ -127,7 +127,7 @@ def _own_profile(db: Session, household: Household, profile_id: int) -> Profile:
     return profile
 
 
-@router.patch("/household/profiles/{profile_id}")
+@router.patch("/household/profiles/{profile_id}", dependencies=[Depends(require_account)])
 def update_profile(profile_id: int, payload: ProfileIn, x_parent_pin: str | None = Header(None),
                    identity: Identity = Depends(require("catalog.read")), db: Session = Depends(get_db)):
     household = household_for(db, identity)
@@ -166,7 +166,7 @@ class PinChange(BaseModel):
     currentPin: str | None = None
 
 
-@router.post("/household/pin")
+@router.post("/household/pin", dependencies=[Depends(require_account)])
 def set_pin(payload: PinChange, request: Request, x_parent_pin: str | None = Header(None),
             identity: Identity = Depends(require("catalog.read")), db: Session = Depends(get_db)):
     household = household_for(db, identity)
@@ -260,7 +260,7 @@ def delete_account(payload: DeleteAccount, request: Request, response: Response,
                    db: Session = Depends(get_db)):
     """In-app account deletion (App Store requirement). Personal data is removed immediately; the row stays
     anonymized so audit and payment records keep their references."""
-    if identity.role != "listener" and identity.role != "parent":
+    if identity.role not in {"guest", "listener", "parent"}:
         raise HTTPException(status_code=409, detail="Staff and narrator accounts are closed by an administrator.")
     if payload.confirm.strip().upper() != "DELETE":
         raise HTTPException(status_code=400, detail='Type DELETE to confirm.')

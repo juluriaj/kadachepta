@@ -22,7 +22,7 @@ export default function Narrator() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, language } = useI18n();
   const colors = useColors();
-  const { profile, session } = useSession();
+  const { ready, profile, session, isGuest } = useSession();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [rateError, setRateError] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export default function Narrator() {
     queryFn: () => api<NarratorPage>(/^\d+$/.test(id) ? `/api/narrators/${id}`
       : `/api/narrators/named/${encodeURIComponent(id)}`) });
 
-  if (page.isLoading) return <Loading />;
+  if (!ready || page.isLoading) return <Loading />;
   if (page.error || !page.data) return <Screen back><ErrorState error={page.error} onRetry={() => void page.refetch()} /></Screen>;
   const n = page.data;
 
@@ -108,7 +108,7 @@ export default function Narrator() {
           {rateError ? <Text variant="small" color={colors.danger}>{rateError}</Text> : null}
         </View>
       ) : <Text variant="small" muted>{t('narrator.listenFirst')}</Text> : null}
-      {n.id != null && n.notes ? (
+      {n.id != null && n.notes && !isGuest ? (
         <Notes narratorId={n.id} name={n.name} notes={n.notes}
           onSent={(notes) => queryClient.setQueryData<NarratorPage>(key, (old) => (old ? { ...old, notes } : old))} />
       ) : null}

@@ -26,7 +26,7 @@ export default function StudioLayout() {
   const path = usePathname();
   const { ready, session, isStaff, signOut } = useGuardSession();
   if (!ready) return <Loading />;
-  if (!session.authenticated) return <Redirect href="/sign-in" />;
+  if (!session.authenticated || session.role === 'guest') return <Redirect href="/sign-in" />;
   if (!isStaff) return <Redirect href="/" />;
   const permissions = new Set(session.permissions ?? []);
 

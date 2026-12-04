@@ -32,7 +32,8 @@ feedback answered within two days.
 ### Forgotten passwords
 
 Most imported accounts signed up in 2018–2020, so many people won't remember their old password, and email is
-off, so they can't reset it themselves. Three ways to handle it:
+off, so they can't reset it themselves. Since December 2026 nobody needs to sign in to listen, so this matters only
+to people who want playlists or child profiles, or who narrate. Three ways to handle it:
 
 1. **Tell them to create a new account** (recommended for the pilot). Imported accounts have no listening
    history in the app, so nothing is lost. The invite says so, and nobody has to wait for you.
@@ -69,7 +70,7 @@ site:
 - Check Zoho's daily sending limit for your plan and stay under it. About 100 a day is a safe pace, and it also
   spreads the first sign-ins over the week.
 - Everyone gets one email. No reminders to people who don't open it.
-- Each day, watch three things: new sign-ins, the feedback inbox, and server memory (`npm run server -- status`).
+- Each day, watch three things: people listening (with or without an account), the feedback inbox, and server memory (`npm run server -- status`).
 
 **Invite email (English):**
 
@@ -83,8 +84,8 @@ site:
 >
 > Try it at https://app.kathachepta.com
 >
-> Sign in with your old username or email and your old password. If you don't remember the password, just tap
-> "Create an account". It takes a minute, and you lose nothing.
+> You don't need to sign in: just pick a story and press play. Playlists and child profiles need an account. Your old
+> username and password still work, or you can create a new account in a minute.
 >
 > It's free while we're in our pilot. We'd love to hear what you think: there's a "Send feedback" button in the
 > Family tab.
@@ -106,8 +107,8 @@ site:
 >
 > ఇక్కడ ప్రయత్నించండి: https://app.kathachepta.com
 >
-> మీ పాత యూజర్‌నేమ్ లేదా ఈమెయిల్, పాత పాస్‌వర్డ్‌తో సైన్ ఇన్ చేయండి. పాస్‌వర్డ్ గుర్తులేకపోతే "ఖాతా తెరవండి"
-> నొక్కండి. ఒక్క నిమిషం పడుతుంది, మీరు ఏమీ కోల్పోరు.
+> సైన్ ఇన్ అక్కర్లేదు: ఒక కథ ఎంచుకుని ప్లే నొక్కండి. ప్లేలిస్ట్‌లు, పిల్లల ప్రొఫైల్‌లకు మాత్రం ఖాతా కావాలి. మీ పాత
+> యూజర్‌నేమ్, పాస్‌వర్డ్ ఇప్పటికీ పని చేస్తాయి, లేదా ఒక్క నిమిషంలో కొత్త ఖాతా తెరవవచ్చు.
 >
 > పైలట్ సమయంలో ఇది ఉచితం. మీ అభిప్రాయం తెలుసుకోవాలని ఉంది: ఫ్యామిలీ ట్యాబ్‌లో "అభిప్రాయం పంపండి" బటన్ ఉంది.
 >

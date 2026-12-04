@@ -7,6 +7,7 @@ import { Button, Card, Chip, Field, Text, useColors } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useI18n, type TranslationKey } from '@/lib/i18n';
 import { getEngine } from '@/lib/player/engine';
+import { askForAccount, useSession } from '@/lib/session';
 import { space, touch } from '@/lib/theme';
 import type { Community, Reaction, Review, Score } from '@/lib/types';
 
@@ -193,6 +194,7 @@ function Reviews({ storyId, data }: { storyId: string; data: Community }) {
   const { t } = useI18n();
   const colors = useColors();
   const queryClient = useQueryClient();
+  const { isGuest } = useSession();
   const mine = data.myReview;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(mine?.text ?? '');
@@ -225,7 +227,9 @@ function Reviews({ storyId, data }: { storyId: string; data: Community }) {
             <Button kind="ghost" title={t('review.delete')} disabled={busy} onPress={() => void submit('DELETE')} />
           </View>} />
       ) : null}
-      {data.eligible && (editing || !mine) ? (
+      {data.eligible && isGuest ? (
+        <Button kind="secondary" title={t('review.write')} onPress={askForAccount} />
+      ) : data.eligible && (editing || !mine) ? (
         <View style={{ gap: space.sm }}>
           <Field label={mine ? t('review.edit') : t('review.write')} value={text} onChangeText={setText} multiline maxLength={1000}
             placeholder={t('review.placeholder')} style={{ minHeight: 90, paddingTop: space.md }} />

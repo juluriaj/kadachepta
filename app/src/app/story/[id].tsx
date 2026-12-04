@@ -23,14 +23,14 @@ export default function Story() {
   const colors = useColors();
   const player = usePlayer();
   const queryClient = useQueryClient();
-  const { profile } = useSession();
+  const { ready, profile } = useSession();
   const [note, setNote] = useState<string | null>(null);
   const story = useQuery({
     queryKey: ['story', id, profile?.id], enabled: !!id && !!profile,
     queryFn: () => api<StoryDetail>(`/api/stories/${id}`),
   });
 
-  if (story.isLoading) return <Loading />;
+  if (!ready || story.isLoading) return <Loading />;
   if (story.error || !story.data) {
     return <Screen back><ErrorState error={story.error ?? t('story.notAvailable')} onRetry={() => void story.refetch()} /></Screen>;
   }

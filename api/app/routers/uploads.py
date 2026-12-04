@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from ..auth import Identity, require_identity, utcnow
+from ..auth import Identity, require_account, utcnow
 from ..config import get_settings
 from ..db import get_db
 from ..models import Upload
@@ -57,7 +57,7 @@ def own_upload(db: Session, identity: Identity, upload_id: str, *, lock: bool = 
 
 
 @router.post("", status_code=201)
-def create_upload(payload: NewUpload, identity: Identity = Depends(require_identity), db: Session = Depends(get_db)):
+def create_upload(payload: NewUpload, identity: Identity = Depends(require_account), db: Session = Depends(get_db)):
     filename = safe_filename(payload.filename)
     suffix = PurePosixPath(filename).suffix.lower()
     if payload.purpose == "audio":
@@ -84,12 +84,12 @@ def create_upload(payload: NewUpload, identity: Identity = Depends(require_ident
 
 
 @router.get("/{upload_id}")
-def upload_status(upload_id: str, identity: Identity = Depends(require_identity), db: Session = Depends(get_db)):
+def upload_status(upload_id: str, identity: Identity = Depends(require_account), db: Session = Depends(get_db)):
     return _payload(own_upload(db, identity, upload_id))
 
 
 @router.put("/{upload_id}")
-async def upload_chunk(upload_id: str, offset: int, request: Request, identity: Identity = Depends(require_identity),
+async def upload_chunk(upload_id: str, offset: int, request: Request, identity: Identity = Depends(require_account),
                        db: Session = Depends(get_db)):
     if offset < 0:
         raise HTTPException(status_code=400, detail="offset must be zero or more.")

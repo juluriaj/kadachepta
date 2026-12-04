@@ -16,14 +16,15 @@ const GOOGLE_PROBLEMS = ['cancelled', 'expired', 'failed', 'unverified', 'disabl
 export default function SignIn() {
   const { t } = useI18n();
   const colors = useColors();
-  const { signIn, session, refresh } = useSession();
+  const { signIn, session, isGuest, refresh } = useSession();
   // Email codes only when the server sends email (the pilot doesn't): otherwise everyone uses a password.
   const emailSignIn = session.emailSignIn === true;
   // Google sign-in is a web round trip for now; the phone apps get it with their own builds.
   const googleSignIn = session.googleSignIn === true && Platform.OS === 'web';
-  const { google } = useLocalSearchParams<{ google?: string }>();
+  const { google, for: reason } = useLocalSearchParams<{ google?: string; for?: string }>();
+  const forAccount = reason === 'account';  // a guest tapped something that needs an account
   const [step, setStep] = useState<Step>(session.mfaRequired || session.mfaEnrollmentRequired ? 'mfa'
-    : emailSignIn ? 'email' : 'password');
+    : emailSignIn ? 'email' : forAccount ? 'create' : 'password');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [username, setUsername] = useState('');
@@ -70,6 +71,8 @@ export default function SignIn() {
             <Wordmark size={30} />
             <Text muted>{t('app.tagline')}</Text>
           </View>
+
+          {forAccount && step === 'create' ? <Text style={{ textAlign: 'center' }}>{t('guest.why')}</Text> : null}
 
           {step === 'email' || step === 'code' ? (
             <View style={{ gap: space.lg }}>
@@ -161,6 +164,10 @@ export default function SignIn() {
             </View>
           ) : null}
 
+          {isGuest && step !== 'mfa' ? (
+            <Button title={t('guest.keepListening')} kind="ghost"
+              onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+          ) : null}
           {error ? <Text color={colors.danger} accessibilityLiveRegion="polite">{error}</Text> : null}
 
           {step === 'email' || step === 'code' ? (
@@ -191,7 +198,12 @@ export default function SignIn() {
 
   async function create() {
     if (username.length < 3 || password.length < 8 || repeat !== password) return;
-    await run(async () => finish(await signIn({ username, password }, '/api/auth/register')));
+    await run(async () => {
+      const result = await signIn({ username, password }, '/api/auth/register');
+      // Back to the story they were on: it's the same listener, now with an account.
+      if (forAccount && isGuest && router.canGoBack()) router.back();
+      else await finish(result);
+    });
   }
 }
 

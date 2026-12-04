@@ -24,11 +24,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import ratelimit
-from ..auth import DEVICE_COOKIE, audit, utcnow
+from ..auth import DEVICE_COOKIE, Identity, audit, optional_identity, utcnow
 from ..config import get_settings
 from ..db import get_db
 from ..models import User, UserIdentity
 from ..security import new_token
+from ..services.guests import new_listener
 from .auth import remembered, session_response
 
 router = APIRouter(prefix="/api/auth/google", tags=["auth"])
@@ -104,7 +105,7 @@ def _check(claims: dict[str, Any], nonce: str) -> tuple[str, str]:
     return str(claims["sub"]), email
 
 
-def _account(db: Session, request: Request, subject: str, email: str, name: str) -> User:
+def _account(db: Session, request: Request, guest: Identity | None, subject: str, email: str, name: str) -> User:
     identity = db.scalars(select(UserIdentity).where(UserIdentity.provider == "google",
                                                      UserIdentity.subject == subject)).first()
     if identity is None:
@@ -112,9 +113,7 @@ def _account(db: Session, request: Request, subject: str, email: str, name: str)
         if user is not None:
             audit(db, "identity.linked", request, user.id, provider="google")
         else:
-            user = User(email=email, role="listener", display_name=(name.strip() or email.split("@")[0])[:120])
-            db.add(user)
-            db.flush()
+            user = new_listener(db, guest, email=email, display_name=(name.strip() or email.split("@")[0])[:120])
             audit(db, "account.created", request, user.id, method="google")
         identity = UserIdentity(user_id=user.id, provider="google", subject=subject)
         db.add(identity)
@@ -160,7 +159,7 @@ def start(request: Request):
 
 @router.get("/callback")
 def callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None,
-             db: Session = Depends(get_db)):
+             current: Identity | None = Depends(optional_identity), db: Session = Depends(get_db)):
     _require_google()
     ratelimit.limit_ip(request, "google-callback", 30, 15 * 60)
     if error:  # "access_denied" when the person closes Google's screen
@@ -171,7 +170,7 @@ def callback(request: Request, code: str | None = None, state: str | None = None
     try:
         claims = exchange_code(code, str(saved["verifier"]))
         subject, email = _check(claims, str(saved["nonce"]))
-        user = _account(db, request, subject, email, str(claims.get("name") or ""))
+        user = _account(db, request, current, subject, email, str(claims.get("name") or ""))
         db.flush()
     except GoogleError as problem:
         db.rollback()

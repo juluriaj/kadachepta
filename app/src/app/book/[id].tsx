@@ -20,11 +20,11 @@ export default function BookScreen() {
   const { t } = useI18n();
   const colors = useColors();
   const player = usePlayer();
-  const { profile } = useSession();
+  const { ready, profile } = useSession();
   const page = useQuery({ queryKey: ['book', Number(id), profile?.id], enabled: !!id && !!profile,
     queryFn: () => api<BookPage>(`/api/books/${id}`) });
 
-  if (page.isLoading) return <Loading />;
+  if (!ready || page.isLoading) return <Loading />;
   if (page.error || !page.data) {
     return <Screen back><ErrorState error={page.error} onRetry={() => void page.refetch()} /></Screen>;
   }

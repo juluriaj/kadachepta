@@ -9,7 +9,7 @@ import { Avatar, Button, Card, Chip, ErrorState, Field, Loading, Screen, Text, u
 import { api, ApiError, hasRecentParentPin, rememberParentPin } from '@/lib/api';
 import { formatListening, useI18n, type TranslationKey } from '@/lib/i18n';
 import { usePlayer } from '@/lib/player/PlayerProvider';
-import { useSession, type Profile } from '@/lib/session';
+import { askForAccount, useSession, type Profile } from '@/lib/session';
 import { radius, space } from '@/lib/theme';
 import type { Stats } from '@/lib/types';
 
@@ -20,7 +20,53 @@ function today() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-export default function Family() {
+// Guests: what an account adds, and the settings that work without one.
+export default function FamilyTab() {
+  const { isGuest } = useSession();
+  return isGuest ? <GuestFamily /> : <Family />;
+}
+
+function GuestFamily() {
+  const { t, language } = useI18n();
+  const colors = useColors();
+  const { changeLanguage } = useSession();
+  const player = usePlayer();
+  return (
+    <Screen tabs>
+      <ScrollView contentContainerStyle={{ gap: space.xl, paddingVertical: space.lg }}>
+        <Text variant="title" accessibilityRole="header">{t('family.title')}</Text>
+        <Card>
+          <Text variant="heading">{t('guest.title')}</Text>
+          <Text muted>{t('guest.text')}</Text>
+          <Button title={t('signin.create')} onPress={askForAccount} />
+          <Button title={t('signin.haveAccount')} kind="ghost" onPress={() => router.push('/sign-in')} />
+        </Card>
+        <Text variant="heading">{t('family.language')}</Text>
+        <View accessibilityRole="radiogroup" accessibilityLabel={t('family.language')} style={{ flexDirection: 'row', gap: space.sm }}>
+          {(['en', 'te'] as const).map((code) => (
+            <Chip key={code} role="radio" label={code === 'en' ? 'English' : 'తెలుగు'} selected={language === code}
+              onPress={() => void changeLanguage(code).catch(() => {})} />
+          ))}
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <View style={{ flex: 1, gap: space.xs }}>
+            <Text variant="heading">{t('player.dataSaver')}</Text>
+            <Text variant="small" muted>{t('family.dataSaverHint')}</Text>
+          </View>
+          <Switch value={player.dataSaver} onValueChange={player.setDataSaver} accessibilityLabel={t('player.dataSaver')} />
+        </View>
+        <Button kind="secondary" title={t('feedback.open')} onPress={() => router.push('/feedback?from=/family')}
+          icon={<Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.text} />} />
+        <View style={{ flexDirection: 'row', gap: space.lg, flexWrap: 'wrap' }}>
+          <Button kind="ghost" title={t('legal.privacy')} onPress={() => router.push('/privacy')} />
+          <Button kind="ghost" title={t('legal.terms')} onPress={() => router.push('/terms')} />
+        </View>
+      </ScrollView>
+    </Screen>
+  );
+}
+
+function Family() {
   const { t, language } = useI18n();
   const colors = useColors();
   const queryClient = useQueryClient();
